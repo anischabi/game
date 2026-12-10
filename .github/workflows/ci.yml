@@ -1,0 +1,60 @@
+# Continuous integration (CI)
+#
+# GitHub reads this file and runs the jobs below on its own machines,
+# to check that the game still builds on Linux and on Windows.
+# Results appear on the pull request and in the "Actions" tab.
+#
+# YAML rules: indentation matters, use spaces (never tabs).
+
+# Name shown on GitHub
+name: CI
+
+# When to run
+on:
+  # When a pull request targets develop or main (and on each new commit to it)
+  pull_request:
+    branches: [develop, main]
+  # When commits land on develop or main, for example after a merge
+  push:
+    branches: [develop, main]
+
+# Jobs run at the same time, each on a fresh, empty machine
+jobs:
+
+  # ---------------- Linux ----------------
+  linux:
+    # Latest Ubuntu machine; GCC and make are already installed
+    runs-on: ubuntu-latest
+
+    # Steps run in order; if one fails, the job stops and fails
+    steps:
+      # "uses" runs a ready-made action.
+      # This one downloads the repository onto the machine.
+      - uses: actions/checkout@v4
+
+      # "run" executes a command.
+      # WERROR=1 makes the Makefile add -Werror: any warning fails the build.
+      - run: make WERROR=1
+
+  # ---------------- Windows ----------------
+  windows:
+    # Latest Windows Server machine
+    runs-on: windows-latest
+
+    steps:
+      # Download the repository
+      - uses: actions/checkout@v4
+
+      # Install MSYS2, to use the same tools as on the development PC
+      - uses: msys2/setup-msys2@v2
+        # "with" gives settings to the action
+        with:
+          # UCRT64 environment (Universal C Runtime)
+          msystem: UCRT64
+          # Packages to install with pacman
+          install: mingw-w64-ucrt-x86_64-gcc make
+
+      # Build, with warnings as errors
+      - run: make WERROR=1
+        # Run inside the MSYS2 shell; the default here would be PowerShell
+        shell: msys2 {0}
