@@ -23,8 +23,13 @@ jobs:
 
   # ---------------- Linux ----------------
   linux:
-    # Latest Ubuntu machine; GCC and make are already installed
-    runs-on: ubuntu-latest
+    # Pinned version, so the system packages do not change unexpectedly
+    runs-on: ubuntu-24.04
+
+    # Variables available to every step of this job
+    env:
+      # SDL version to build; same as on the development PC
+      SDL_VERSION: 3.4.22
 
     # Steps run in order; if one fails, the job stops and fails
     steps:
@@ -32,9 +37,54 @@ jobs:
       # This one downloads the repository onto the machine.
       - uses: actions/checkout@v4
 
-      # "run" executes a command.
+      # Ubuntu 24.04 has no SDL3 package, so we build SDL from source.
+      # That takes a few minutes, so keep the result for the next runs.
+      - name: Restore SDL from cache
+        id: sdl-cache
+        uses: actions/cache@v4
+        with:
+          # Folder where SDL gets installed
+          path: ~/sdl3
+          # Change "v1" to force a rebuild, for example after editing the options
+          key: sdl-${{ env.SDL_VERSION }}-ubuntu-24.04-v1
+
+      # The next two steps are skipped when the cache was found
+      - name: Install what SDL needs to be built
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        # List from SDL's own documentation (docs/README-linux.md):
+        # audio, X11, Wayland, graphics and input libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config \
+            libasound2-dev libpulse-dev libaudio-dev libfribidi-dev \
+            libjack-dev libsndio-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev \
+            libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev \
+            libudev-dev libthai-dev libusb-1.0-0-dev libpipewire-0.3-dev \
+            libwayland-dev libdecor-0-dev liburing-dev
+
+      # CMake is used only here, to build SDL. The game itself uses make.
+      - name: Build and install SDL
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -O "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL3-$SDL_VERSION.tar.gz"
+          tar -xzf "SDL3-$SDL_VERSION.tar.gz"
+          cmake -S "SDL3-$SDL_VERSION" -B sdl-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" \
+            -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build sdl-build
+          cmake --install sdl-build
+
       # WERROR=1 makes the Makefile add -Werror: any warning fails the build.
-      - run: make WERROR=1
+      - name: Build the game
+        run: |
+          # Tell pkg-config where our SDL is installed
+          export PKG_CONFIG_PATH="$HOME/sdl3/lib/pkgconfig"
+          # Stop here with a clear message if SDL is not found
+          pkg-config --modversion sdl3
+          make WERROR=1
 
   # ---------------- Windows ----------------
   windows:
@@ -51,10 +101,16 @@ jobs:
         with:
           # UCRT64 environment (Universal C Runtime)
           msystem: UCRT64
-          # Packages to install with pacman
-          install: mingw-w64-ucrt-x86_64-gcc make
+          # Packages to install with pacman.
+          # MSYS2 provides SDL3 already built (its newest version).
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-sdl3
 
       # Build, with warnings as errors
-      - run: make WERROR=1
+      - name: Build the game
+        run: make WERROR=1
         # Run inside the MSYS2 shell; the default here would be PowerShell
         shell: msys2 {0}

@@ -8,6 +8,18 @@ INCLUDES =
 LDLIBS   =
 LDFLAGS  =
 
+# SDL3: ask pkg-config where its headers and libraries are
+CFLAGS += $(shell pkg-config --cflags sdl3)
+
+# What SDL3 says we need for linking
+SDL_LIBS = $(shell pkg-config --libs sdl3)
+
+# SDL3 adds -mwindows on Windows, which hides printf output.
+# Remove it while developing.
+SDL_LIBS_WITH_CONSOLE = $(filter-out -mwindows,$(SDL_LIBS))
+
+LDLIBS += $(SDL_LIBS_WITH_CONSOLE)
+
 # GCC adds .exe on Windows
 ifeq ($(OS),Windows_NT)
 	BIN := $(BIN).exe
